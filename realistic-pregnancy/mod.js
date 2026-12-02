@@ -188,6 +188,46 @@
       '<path d="M0 -45 C-27 -50 -37 -31 -35 -10 C-32 12 -13 33 0 46 C13 33 32 12 35 -10 C37 -31 27 -50 0 -45Z" fill="#433747" stroke="#c18e9b" stroke-width="1.3"/>'+inner+'</g>' +
       '<text x="130" y="208" text-anchor="middle" fill="#aec3cf" font-size="11" font-family="sans-serif">MEDICAL SCHEMATIC · NOT TO SCALE</text></svg>';
   }
+  // Locally imported user-provided developmental stage illustrations.
+  const ATLAS_KEY = 'rp-local-prenatal-atlas-v1';
+  function atlasIndex(stage) {
+    return ({none:0,implantation:1,embryo:2,'fetal-early':3,'fetal-middle':3,'fetal-late':3,term:3})[stage] ?? null;
+  }
+  function readAtlas(api) {
+    try {
+      const a = api.storage.get(ATLAS_KEY);
+      return typeof a === 'string' && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length < 1000000 ? a : null;
+    } catch (_) { return null; }
+  }
+  async function importAtlas(file, api) {
+    if (!file || file.size > 5000000) throw Error('5 MB 이하 이미지 파일을 선택하세요.');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((resolve,reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(Error('이미지를 읽을 수 없습니다.'));
+        img.src = url;
+      });
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const canvas = document.createElement('canvas');
+      canvas.width = 944; canvas.height = 236;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw Error('이미지 처리 기능을 사용할 수 없습니다.');
+      if (Math.abs(w/h - 4) < 0.03) {
+        ctx.drawImage(img,0,0,w,h,0,0,944,236);
+      } else if (Math.abs(w/h - 1716/2048) < 0.01) {
+        const boxes = [[37,137,191,291],[393,619,547,773],[572,619,726,773],[750,619,904,773]];
+        for (const [i,b] of boxes.entries()) {
+          ctx.drawImage(img,b[0]*w/1120,b[1]*h/1336,(b[2]-b[0])*w/1120,(b[3]-b[1])*h/1336,i*236,0,236,236);
+        }
+      } else throw Error('원본 배열 이미지 또는 4:1 잘라낸 아틀라스를 선택하세요.');
+      const data = canvas.toDataURL('image/webp',0.92);
+      if (data.length >= 1000000) throw Error('저장 가능한 이미지 크기를 초과했습니다.');
+      api.storage.set(ATLAS_KEY,data);
+      if (!readAtlas(api)) throw Error('브라우저 설정에 이미지 저장 실패.');
+    } finally { URL.revokeObjectURL(url); }
+  }
   function timeValue(s) {
     if (!s.time || !Number.isFinite(s.time.day) || !Number.isFinite(s.time.minute)) return null;
     return s.time.day * DAY_MINUTES + s.time.minute;
@@ -211,7 +251,7 @@
     return '진행 중인 임신 없음';
   }
   Hunt.registerMod({
-    id: ID, name: '임신 건강 시스템 (시험판)', version: '0.3.0', api: 1,
+    id: ID, name: '임신 건강 시스템 (시험판)', version: '0.3.1', api: 1,
     defaultEnabled: false,
     description: '독립 산전 건강 상태, 단계별 의료 개념도 및 게임 시간 동기화. 실제 관계 행동과 연결하지 않습니다.',
     setup(api) {
@@ -242,7 +282,7 @@
           el.style.cssText += ';font-family:system-ui,sans-serif;';
           const heading = append('h2', '생식 건강 상태');
           heading.style.cssText = 'margin:0 0 4px;color:inherit;';
-          append('p', 'v0.3.0 · 게임 ' + state.time.day + '일차 · 시험용 시나리오');
+          append('p', 'v0.3.1 · 게임 ' + state.time.day + '일차 · 시험용 시나리오');
           const select = document.createElement('select');
           select.style.width = '100%';
           el.appendChild(select);
@@ -269,8 +309,19 @@
             overview.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;align-items:center;';
             const art = append('div', '', overview);
             art.setAttribute('data-rp-stage', stage);
-            art.innerHTML = diagram(r);
-            append('small', '단계별 자궁 개념도 · 실제 초음파 또는 진단 이미지 아님', art);
+            const atlas = readAtlas(api);
+            const index = atlasIndex(stage);
+            if (atlas && index !== null) {
+              const frame = append('div', '', art);
+              frame.setAttribute('role','img');
+              frame.setAttribute('aria-label',VISUAL_LABELS[stage]+' 단계 참고 그림');
+              frame.style.cssText = 'width:100%;max-width:270px;aspect-ratio:1;border-radius:8px;background-repeat:no-repeat;background-size:400% 100%;background-position:'+ (index*100/3) +'% center;';
+              frame.style.backgroundImage = 'url("'+atlas+'")';
+              append('small','사용자 제공 이미지 · 발달 단계 참고 그림 (의학적 축척 아님)',art);
+            } else {
+              art.innerHTML = diagram(r);
+              append('small',index === null ? '회복 단계 기본 개념도 (원본에 대응 그림 없음)' : '기본 개념도 · 아래에서 사용자 이미지를 불러오세요.',art);
+            }
             const meta = append('div', '', overview);
             const h = append('h3', status(r), meta);
             h.style.cssText = 'margin:0 0 8px;color:#b7d8e3;';
@@ -316,9 +367,34 @@
           refresh();
           const b = append('button', '새로 읽기');
           b.addEventListener('click', refresh);
+          const assetBox = append('div','',el);
+          assetBox.style.cssText = 'margin-top:14px;padding:12px;border:1px solid #65535b;border-radius:8px;';
+          append('h4','단계 이미지 가져오기',assetBox);
+          append('p','WAYWARD 원본 배열 이미지 또는 잘라낸 4:1 아틀라스를 한 번 선택하세요. 이미지는 브라우저에만 저장됩니다.',assetBox);
+          const picker = document.createElement('input');
+          picker.type='file'; picker.accept='image/webp,image/png,image/jpeg';
+          assetBox.appendChild(picker);
+          const assetStatus = append('p',readAtlas(api)?'사용자 이미지 저장됨':'사용자 이미지 미등록',assetBox);
+          const clear = append('button','기본 개념도로 복귀',assetBox);
+          let closed = false;
+          const onImport = async () => {
+            if (!picker.files?.length) return;
+            picker.disabled=true;
+            try {
+              await importAtlas(picker.files[0],api);
+              if (!closed) { assetStatus.textContent='사용자 이미지 적용 완료'; refresh(); }
+            } catch (e) {
+              if (!closed) assetStatus.textContent='이미지 가져오기 실패: '+String(e.message || e);
+            } finally { if (!closed) {picker.disabled=false;picker.value='';} }
+          };
+          const onClear = () => {
+            try { api.storage.set(ATLAS_KEY,null); assetStatus.textContent='기본 개념도 사용 중'; refresh(); }
+            catch (e) { assetStatus.textContent='설정 변경 실패: '+String(e.message||e); }
+          };
+          picker.addEventListener('change',onImport);
+          clear.addEventListener('click',onClear);
           append('p', '독립 의료 시험 시나리오입니다. 실제 NPC 임신 또는 관계 행동과는 연결되지 않습니다.');
-          // The panel is refreshed on selection or on explicit refresh; no polling.
-          return () => { select.removeEventListener('change', onSelect); b.removeEventListener('click', refresh); };
+          return () => { closed=true; select.removeEventListener('change', onSelect); b.removeEventListener('click', refresh);picker.removeEventListener('change',onImport);clear.removeEventListener('click',onClear); };
         }
       });
       api.ui.addButton({id:'prenatal-status',label:'건강 상태',panel:'prenatal-status'});
@@ -347,7 +423,7 @@
       api.ui.addCheat({id:'prenatal-fixture-reset',label:'[RP] 시험 초기화',
         run(state) { return update(api,state,d => {d.sample=empty();}); }
       });
-      api.ui.toast('임신 건강 시스템 시험판 v0.3.0');
+      api.ui.toast('임신 건강 시스템 시험판 v0.3.1');
     }
   });
 })();
