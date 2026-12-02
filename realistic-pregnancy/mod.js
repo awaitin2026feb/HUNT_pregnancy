@@ -142,6 +142,52 @@
     if (d < 294) return '후기 만삭';
     return '과숙 임신';
   }
+  // Original schematic illustrations for the standalone medical test fixture.
+  // No third-party assets, external URLs, or sexual imagery.
+  function visualStage(r) {
+    if (r.status === 'recovery') return r.recoveryKind === 'loss' ? 'loss-recovery' : 'postpartum';
+    if (r.status !== 'prenatal') return 'none';
+    const d = r.gestationalDays;
+    if (d < 24) return 'implantation';
+    if (d < 70) return 'embryo';
+    if (d < 98) return 'fetal-early';
+    if (d < 196) return 'fetal-middle';
+    if (d < 259) return 'fetal-late';
+    return 'term';
+  }
+  const VISUAL_LABELS = {
+    none:'비임신', implantation:'초기 착상', embryo:'배아기',
+    'fetal-early':'태아기 · 초기', 'fetal-middle':'태아기 · 중기',
+    'fetal-late':'태아기 · 후기', term:'만삭', postpartum:'산후 회복',
+    'loss-recovery':'임신 손실 후 회복'
+  };
+  function diagram(r) {
+    const key = visualStage(r);
+    const pregnant = r.status === 'prenatal';
+    const sizes = {none:0.64,implantation:0.65,embryo:0.72,'fetal-early':0.82,'fetal-middle':1.03,'fetal-late':1.18,term:1.30,postpartum:0.85,'loss-recovery':0.72};
+    const size = key === 'postpartum' ? 0.64 + 0.21 * Math.max(0, 1 - r.recoveryDays / RECOVERY) : sizes[key];
+    // Shapes intentionally illustrate stages rather than clinically accurate anatomy.
+    const inner = pregnant ? (key === 'implantation'
+      ? '<circle cx="-20" cy="-17" r="3.5" fill="#f0d5ad" stroke="#fff0d0"/><path d="M-20 -17 L-35 -30" stroke="#a9bed0" stroke-width="1.2"/>'
+      : '<ellipse cx="0" cy="-4" rx="31" ry="38" fill="#537b8b" fill-opacity=".30" stroke="#91b3c2" stroke-width="1.2"/>' +
+        (key === 'embryo'
+          ? '<path d="M4 -7 C-7 -19 -17 -5 -9 4 C-5 12 8 12 12 4" fill="none" stroke="#efd6b7" stroke-width="6" stroke-linecap="round"/>'
+          : (r.fetalCount === 2
+            ? fetalSymbol(-13, -4, 0.49) + fetalSymbol(13, 1, 0.49)
+            : fetalSymbol(0, -4, ({'fetal-early':0.52,'fetal-middle':0.80,'fetal-late':0.94,term:1})[key] || 0.65))))
+      : '';
+    function fetalSymbol(x,y,k) {
+      return '<g transform="translate('+x+' '+y+') scale('+k+')"><circle cx="-6" cy="-17" r="10" fill="#e8c5a9" stroke="#f6dfc7"/><path d="M-12 -5 Q-26 9 -8 22 Q7 29 13 15 Q19 3 2 -6Z" fill="#d8b295" stroke="#f6dfc7" stroke-width="1.3"/><path d="M-7 2 Q3 13 10 4 M-4 20 Q13 33 16 18" fill="none" stroke="#f2d5bc" stroke-width="5" stroke-linecap="round"/></g>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 220" role="img" aria-label="'+VISUAL_LABELS[key]+' 의료 개념도" style="display:block;width:100%;height:auto;max-height:270px">' +
+      '<rect x="1" y="1" width="258" height="218" rx="12" fill="#111b24" stroke="#354b5a"/>' +
+      '<g transform="translate(130 101) scale('+size+')">' +
+      '<path d="M-38 -39 Q-70 -61 -77 -24 M38 -39 Q70 -61 77 -24" fill="none" stroke="#b7858e" stroke-width="6" stroke-linecap="round"/>' +
+      '<ellipse cx="-73" cy="-15" rx="11" ry="7" fill="#b7858e" stroke="#d9aeb2"/><ellipse cx="73" cy="-15" rx="11" ry="7" fill="#b7858e" stroke="#d9aeb2"/>' +
+      '<path d="M0 -56 C-36 -62 -49 -40 -46 -11 C-43 18 -21 39 -9 51 L-7 65 L7 65 L9 51 C21 39 43 18 46 -11 C49 -40 36 -62 0 -56Z" fill="#875966" stroke="#d9aeb2" stroke-width="2"/>' +
+      '<path d="M0 -45 C-27 -50 -37 -31 -35 -10 C-32 12 -13 33 0 46 C13 33 32 12 35 -10 C37 -31 27 -50 0 -45Z" fill="#433747" stroke="#c18e9b" stroke-width="1.3"/>'+inner+'</g>' +
+      '<text x="130" y="208" text-anchor="middle" fill="#aec3cf" font-size="11" font-family="sans-serif">MEDICAL SCHEMATIC · NOT TO SCALE</text></svg>';
+  }
   function timeValue(s) {
     if (!s.time || !Number.isFinite(s.time.day) || !Number.isFinite(s.time.minute)) return null;
     return s.time.day * DAY_MINUTES + s.time.minute;
@@ -165,9 +211,9 @@
     return '진행 중인 임신 없음';
   }
   Hunt.registerMod({
-    id: ID, name: '임신 건강 시스템 (시험판)', version: '0.2.0', api: 1,
+    id: ID, name: '임신 건강 시스템 (시험판)', version: '0.3.0', api: 1,
     defaultEnabled: false,
-    description: '독립적인 산전 건강 상태, 게임 날짜 동기화 및 저장 테스트. 실제 관계 행동과 연결하지 않습니다.',
+    description: '독립 산전 건강 상태, 단계별 의료 개념도 및 게임 시간 동기화. 실제 관계 행동과 연결하지 않습니다.',
     setup(api) {
       api.afterAction(({prev, next}) => {
         const old = timeValue(prev), now = timeValue(next);
@@ -193,8 +239,10 @@
           };
           if (!data) { append('p', '지원되지 않는 세이브 버전입니다.'); return; }
           synchronize(data, state);
-          append('h2', '산전 건강 상태');
-          append('p', 'v0.2.0 · 게임 ' + state.time.day + '일차 · 시험용 시나리오');
+          el.style.cssText += ';font-family:system-ui,sans-serif;';
+          const heading = append('h2', '생식 건강 상태');
+          heading.style.cssText = 'margin:0 0 4px;color:inherit;';
+          append('p', 'v0.3.0 · 게임 ' + state.time.day + '일차 · 시험용 시나리오');
           const select = document.createElement('select');
           select.style.width = '100%';
           el.appendChild(select);
@@ -207,7 +255,7 @@
             o.value = id; o.textContent = name; select.appendChild(o);
           }
           const info = document.createElement('div');
-          info.style.cssText = 'padding:16px;margin-top:12px;border:1px solid #65535b;border-radius:10px;';
+          info.style.cssText = 'padding:16px;margin-top:12px;border:1px solid #354b5a;border-radius:12px;background:#17232e;color:#e8eff2;';
           el.appendChild(info);
           const refresh = () => {
             info.replaceChildren();
@@ -216,8 +264,32 @@
             if (!d) return;
             synchronize(d, latest);
             const r = select.value === SAMPLE ? d.sample : d.adults[select.value] || empty();
-            append('h3', status(r), info);
-            append('p', detail(r), info);
+            const stage = visualStage(r);
+            const overview = append('div', '', info);
+            overview.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;align-items:center;';
+            const art = append('div', '', overview);
+            art.setAttribute('data-rp-stage', stage);
+            art.innerHTML = diagram(r);
+            append('small', '단계별 자궁 개념도 · 실제 초음파 또는 진단 이미지 아님', art);
+            const meta = append('div', '', overview);
+            const h = append('h3', status(r), meta);
+            h.style.cssText = 'margin:0 0 8px;color:#b7d8e3;';
+            append('p', detail(r), meta);
+            append('p', '표시 단계: ' + VISUAL_LABELS[stage], meta);
+            if (r.status === 'prenatal' || r.status === 'recovery') {
+              const max = r.status === 'prenatal' ? 280 : (r.recoveryKind === 'loss' ? 14 : RECOVERY);
+              const current = r.status === 'prenatal' ? r.gestationalDays : r.recoveryDays;
+              const progress = document.createElement('progress');
+              progress.max = max;
+              progress.value = Math.max(0, Math.min(max, current));
+              progress.style.cssText = 'width:100%;height:14px;accent-color:#8dbcc7;';
+              progress.setAttribute('aria-label', r.status === 'prenatal' ? '40주 기준 임신 진행도' : '회복 진행도');
+              meta.appendChild(progress);
+              append('small', Math.round(progress.value/max*100) + '% · ' + (r.status === 'prenatal' ? '40주 기준' : '시험 회복 기간 기준'), meta);
+            }
+            const hr = document.createElement('hr');
+            hr.style.cssText = 'border:0;border-top:1px solid #354b5a;margin:16px 0;';
+            info.appendChild(hr);
             append('p', '발달 단계: ' + development(r), info);
             if (r.status === 'prenatal') {
               append('p', '수정 후 추정 발달 일수: ' + Math.max(0, r.gestationalDays - 14) + '일', info);
@@ -234,11 +306,19 @@
             for (const h of r.history) append('li', h, list);
             if (!r.history.length) append('li', '기록 없음', list);
           };
-          select.addEventListener('change', refresh);
+          const selected = api.storage && api.storage.get('rp-selected-record');
+          if (choices.some(([id]) => id === selected)) select.value = selected;
+          const onSelect = () => {
+            if (api.storage) api.storage.set('rp-selected-record', select.value);
+            refresh();
+          };
+          select.addEventListener('change', onSelect);
           refresh();
           const b = append('button', '새로 읽기');
           b.addEventListener('click', refresh);
-          append('p', '자궁 이미지 및 실제 캐릭터의 임신 이벤트는 이 시험판에 포함되지 않습니다.');
+          append('p', '독립 의료 시험 시나리오입니다. 실제 NPC 임신 또는 관계 행동과는 연결되지 않습니다.');
+          // The panel is refreshed on selection or on explicit refresh; no polling.
+          return () => { select.removeEventListener('change', onSelect); b.removeEventListener('click', refresh); };
         }
       });
       api.ui.addButton({id:'prenatal-status',label:'건강 상태',panel:'prenatal-status'});
@@ -267,7 +347,7 @@
       api.ui.addCheat({id:'prenatal-fixture-reset',label:'[RP] 시험 초기화',
         run(state) { return update(api,state,d => {d.sample=empty();}); }
       });
-      api.ui.toast('임신 건강 시스템 시험판 v0.2.0');
+      api.ui.toast('임신 건강 시스템 시험판 v0.3.0');
     }
   });
 })();
